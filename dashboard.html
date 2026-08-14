@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>แดชบอร์ดสถิติ — ระบบแจ้งของหายโรงเรียน</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<!-- Firebase (ฐานข้อมูลกลาง เหมือนกับ tracker.html / admin.html) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #04060e;
+    --glass-bg: rgba(255,255,255,0.055);
+    --glass-bg-hover: rgba(255,255,255,0.085);
+    --glass-border: rgba(255,255,255,0.09);
+    --glass-border-hover: rgba(255,255,255,0.18);
+    --glass-blur: blur(52px);
+    --glass-shadow: 0 4px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.13);
+    --accent: #93c5fd;
+    --accent2: #c4b5fd;
+    --text: #eef2ff;
+    --text-sub: rgba(238,242,255,0.65);
+    --text-muted: rgba(238,242,255,0.32);
+    --status-wait: #fcd34d;
+    --status-found: #6ee7b7;
+    --status-process: #93c5fd;
+    --status-close: #fb7185;
+    --radius-xl: 28px;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+    --radius-pill: 100px;
+  }
+
+  body {
+    font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; overflow-x: hidden;
+  }
+
+  .bg-orbs { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  .orb { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.16; animation: drift 14s ease-in-out infinite; }
+  .orb-1 { width: 540px; height: 540px; background: #1a3a8a; top: -130px; right: -110px; }
+  .orb-2 { width: 420px; height: 420px; background: #4a1a8a; bottom: -70px; left: -90px; animation-delay: -4s; }
+  .orb-3 { width: 320px; height: 320px; background: #0a6a8a; top: 50%; left: 50%; transform: translate(-50%,-50%); animation-delay: -7s; }
+  @keyframes drift { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-26px) scale(1.04)} }
+
+  .page-wrap { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 40px 20px 100px; }
+
+  /* ─── Header ─── */
+  .header { text-align: center; margin-bottom: 28px; }
+  .header-logo { width: 120px; height: auto; margin: 0 auto 14px; display: block; }
+  .live-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: rgba(110,231,183,0.08); border: 1px solid rgba(110,231,183,0.2);
+    border-radius: var(--radius-pill); padding: 5px 16px;
+    font-size: 12px; color: var(--status-found); margin-bottom: 16px;
+  }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--status-found); animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.35;transform:scale(0.65)} }
+  h1 { font-size: clamp(22px, 5vw, 32px); font-weight: 700; color: var(--text); letter-spacing: -0.5px; line-height: 1.2; margin-bottom: 8px; }
+  .subtitle { font-size: 13.5px; color: var(--text-sub); font-weight: 300; }
+
+  /* ─── Nav pills ─── */
+  .nav-pills { display: flex; justify-content: center; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+  .nav-pill {
+    font-family: inherit; font-size: 12.5px; font-weight: 500; text-decoration: none;
+    color: var(--text-sub); background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-pill);
+    padding: 8px 18px; display: inline-flex; align-items: center; gap: 6px;
+    transition: all 0.2s;
+  }
+  .nav-pill:hover { color: var(--text); border-color: var(--glass-border-hover); }
+  .nav-pill.active { color: var(--accent); background: rgba(147,197,253,0.13); border-color: rgba(147,197,253,0.3); }
+
+  /* ─── Stats ─── */
+  .stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 30px 0 32px; }
+  .stat-card {
+    background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-lg); padding: 16px 10px;
+    text-align: center; position: relative; overflow: hidden;
+    box-shadow: var(--glass-shadow); transition: transform 0.2s;
+  }
+  .stat-card::before { content:''; position:absolute; top:0; left:10%; right:10%; height:1px; background:linear-gradient(90deg,transparent,rgba(255,255,255,0.2),transparent); }
+  .stat-card:hover { transform: translateY(-2px); }
+  .stat-num { font-size: 26px; font-weight: 700; line-height: 1; margin-bottom: 5px; }
+  .stat-lbl { font-size: 10px; color: var(--text-muted); letter-spacing: 0.3px; }
+
+  /* ─── Section card ─── */
+  .card {
+    background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-xl);
+    box-shadow: var(--glass-shadow); padding: 26px 24px; position: relative;
+    margin-bottom: 22px; overflow: hidden;
+  }
+  .card::before { content:''; position:absolute; top:0; left:8%; right:8%; height:1px; background:linear-gradient(90deg,transparent,rgba(255,255,255,0.18),transparent); }
+  .card-title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .card-sub { font-size: 12px; color: var(--text-muted); margin-bottom: 18px; }
+
+  /* ─── Period tabs ─── */
+  .period-tabs {
+    display: flex; gap: 4px; margin-bottom: 22px; flex-wrap: wrap;
+    background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-pill);
+    padding: 5px; box-shadow: var(--glass-shadow); width: fit-content;
+  }
+  .period-btn {
+    font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    font-size: 13px; font-weight: 500;
+    background: none; border: none; color: var(--text-sub);
+    padding: 8px 20px; border-radius: var(--radius-pill); cursor: pointer;
+    transition: all 0.2s;
+  }
+  .period-btn.active { background: rgba(147,197,253,0.15); color: var(--accent); }
+  .period-btn:hover:not(.active) { background: rgba(255,255,255,0.05); color: var(--text); }
+
+  /* ─── Period summary mini stats ─── */
+  .mini-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 24px; }
+  .mini-card {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--glass-border);
+    border-radius: var(--radius-md); padding: 14px 16px;
+  }
+  .mini-num { font-size: 20px; font-weight: 700; margin-bottom: 3px; }
+  .mini-lbl { font-size: 10.5px; color: var(--text-muted); }
+
+  /* ─── Chart ─── */
+  .chart-scroll { overflow-x: auto; padding-bottom: 4px; }
+  .chart-container { display: flex; align-items: flex-end; gap: 10px; height: 250px; padding: 20px 6px 0; min-width: 100%; }
+  .chart-bar-col { flex: 1; min-width: 34px; display: flex; flex-direction: column; align-items: center; height: 100%; justify-content: flex-end; }
+  .chart-bar-total { font-size: 10.5px; font-weight: 600; color: var(--text-sub); margin-bottom: 5px; height: 14px; }
+  .chart-bar-stack {
+    width: 100%; max-width: 34px; display: flex; flex-direction: column-reverse;
+    border-radius: 7px 7px 3px 3px; overflow: hidden; background: rgba(255,255,255,0.035);
+    min-height: 3px;
+  }
+  .chart-seg { width: 100%; transition: opacity 0.15s; }
+  .chart-seg:hover { opacity: 0.75; }
+  .chart-bar-label { font-size: 9.5px; color: var(--text-muted); margin-top: 9px; white-space: nowrap; text-align: center; }
+
+  .chart-empty { text-align: center; padding: 50px 20px; color: var(--text-muted); font-size: 13px; }
+
+  /* ─── Legend ─── */
+  .legend-row { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 18px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.06); }
+  .legend-item { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-sub); }
+  .legend-dot { width: 9px; height: 9px; border-radius: 3px; }
+
+  /* ─── Two column ─── */
+  .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 720px) { .two-col { grid-template-columns: 1fr; } .stats-row { grid-template-columns: repeat(2,1fr); } .mini-stats { grid-template-columns: repeat(2,1fr); } }
+
+  .top-list { display: flex; flex-direction: column; gap: 10px; }
+  .top-row { display: flex; align-items: center; gap: 10px; }
+  .top-rank { width: 20px; font-size: 11px; color: var(--text-muted); font-weight: 600; flex-shrink: 0; }
+  .top-name { flex: 1; font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top-bar-wrap { flex: 1.2; height: 7px; background: rgba(255,255,255,0.05); border-radius: 4px; overflow: hidden; min-width: 40px; }
+  .top-bar-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .top-count { font-size: 12px; color: var(--text-muted); width: 26px; text-align: right; flex-shrink: 0; }
+  .empty-mini { font-size: 12.5px; color: var(--text-muted); padding: 10px 0; }
+
+  /* ─── Info badge ─── */
+  .info-badge { position: fixed; bottom: 18px; right: 18px; z-index: 50; }
+  .info-badge-btn {
+    width: 34px; height: 34px; border-radius: 50%; background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur); border: 1px solid var(--glass-border);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+    box-shadow: var(--glass-shadow);
+  }
+  .info-badge-btn svg { width: 16px; height: 16px; stroke: var(--text-muted); fill: none; stroke-width: 1.6; }
+  .info-badge-popup {
+    display: none; position: absolute; bottom: 44px; right: 0; width: 220px;
+    background: rgba(12,14,26,0.92); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: var(--radius-md);
+    padding: 14px 16px; font-size: 11.5px; color: var(--text-sub); line-height: 1.6;
+    box-shadow: var(--glass-shadow);
+  }
+  .info-badge-popup a { color: var(--accent); }
+  .info-badge.open .info-badge-popup { display: block; }
+</style>
+</head>
+<body>
+
+<div class="bg-orbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+
+<div class="page-wrap">
+  <div class="header">
+    <img src="tuswlogo.png" alt="โลโก้โรงเรียน" class="header-logo">
+    <div class="live-badge"><span class="live-dot"></span>เชื่อมต่อแบบเรียลไทม์</div>
+    <h1>แดชบอร์ดสถิติของหาย</h1>
+    <div class="subtitle">ภาพรวมรายการแจ้งของหาย แยกตามช่วงเวลา</div>
+    <div class="nav-pills">
+      <a class="nav-pill" href="index.html">📢 แจ้งของหาย</a>
+      <a class="nav-pill" href="tracker.html">📋 ติดตามรายการ</a>
+      <a class="nav-pill" href="admin.html">⚙️ จัดการ (Admin)</a>
+      <span class="nav-pill active">📊 แดชบอร์ด</span>
+    </div>
+  </div>
+
+  <!-- overall all-time stats -->
+  <div class="stats-row">
+    <div class="stat-card"><div class="stat-num" id="statTotal" style="color:var(--text)">0</div><div class="stat-lbl">ทั้งหมด</div></div>
+    <div class="stat-card"><div class="stat-num" id="statWait" style="color:var(--status-wait)">0</div><div class="stat-lbl">รอดำเนินการ</div></div>
+    <div class="stat-card"><div class="stat-num" id="statProcess" style="color:var(--status-process)">0</div><div class="stat-lbl">กำลังตามหา</div></div>
+    <div class="stat-card"><div class="stat-num" id="statFound" style="color:var(--status-found)">0</div><div class="stat-lbl">พบของแล้ว</div></div>
+    <div class="stat-card"><div class="stat-num" id="statClose" style="color:var(--status-close)">0</div><div class="stat-lbl">ปิดเรื่อง</div></div>
+  </div>
+
+  <!-- chart card -->
+  <div class="card">
+    <div class="card-title">แนวโน้มการแจ้งของหาย</div>
+    <div class="card-sub" id="periodSub">จำนวนรายการที่แจ้งเข้ามา แยกตามสถานะ</div>
+
+    <div class="period-tabs">
+      <button class="period-btn" data-mode="day">รายวัน</button>
+      <button class="period-btn" data-mode="week">รายสัปดาห์</button>
+      <button class="period-btn active" data-mode="month">รายเดือน</button>
+      <button class="period-btn" data-mode="year">รายปี</button>
+    </div>
+
+    <div class="mini-stats" id="miniStats"></div>
+
+    <div class="chart-scroll">
+      <div class="chart-container" id="chartContainer"></div>
+    </div>
+
+    <div class="legend-row">
+      <div class="legend-item"><span class="legend-dot" style="background:var(--status-wait)"></span>รอดำเนินการ</div>
+      <div class="legend-item"><span class="legend-dot" style="background:var(--status-process)"></span>กำลังตามหา</div>
+      <div class="legend-item"><span class="legend-dot" style="background:var(--status-found)"></span>พบของแล้ว</div>
+      <div class="legend-item"><span class="legend-dot" style="background:var(--status-close)"></span>ปิดเรื่อง</div>
+    </div>
+  </div>
+
+  <!-- top lists -->
+  <div class="two-col">
+    <div class="card">
+      <div class="card-title">สิ่งของที่แจ้งหายบ่อยที่สุด</div>
+      <div class="card-sub">ในช่วงเวลาที่เลือกไว้ด้านบน</div>
+      <div class="top-list" id="topItems"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">สถานที่ที่พบการแจ้งของหายบ่อยที่สุด</div>
+      <div class="card-sub">ในช่วงเวลาที่เลือกไว้ด้านบน</div>
+      <div class="top-list" id="topLocations"></div>
+    </div>
+  </div>
+</div>
+
+<div class="info-badge" id="infoBadge">
+  <button class="info-badge-btn" id="infoBadgeBtn">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+  </button>
+  <div class="info-badge-popup">
+    เว็บไซต์พัฒนาโดย "นายวุธิพงศ์ พวงมลิวัลย์"<br>
+    Instagram <a href="https://instagram.com/mai._.merai" target="_blank" rel="noopener">mai._.merai</a>
+  </div>
+</div>
+
+<script>
+  /* ================= FIREBASE (ฐานข้อมูลกลาง — ค่าเดียวกับ index.html / tracker.html / admin.html) ================= */
+  const firebaseConfig = {
+    apiKey: "AIzaSyBXX0knIjcx9_rePjm_5_NfIqcSrFU_BYA",
+    authDomain: "lost-and-found-data-f5a33.firebaseapp.com",
+    databaseURL: "https://lost-and-found-data-f5a33-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "lost-and-found-data-f5a33",
+    storageBucket: "lost-and-found-data-f5a33.firebasestorage.app",
+    messagingSenderId: "1037647506650",
+    appId: "1:1037647506650:web:3ae5809cb8cb442bfd09e3",
+    measurementId: "G-Q3Q79MRTGV"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const itemsCollection = db.collection('lostItems');
+
+  const STATUS_KEYS = ['รอดำเนินการ', 'กำลังตามหา', 'พบของแล้ว', 'ปิดเรื่อง'];
+  const STATUS_COLORS = {
+    'รอดำเนินการ': 'var(--status-wait)',
+    'กำลังตามหา': 'var(--status-process)',
+    'พบของแล้ว': 'var(--status-found)',
+    'ปิดเรื่อง': 'var(--status-close)'
+  };
+  const TH_MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+
+  let itemsCache = [];
+  let currentMode = 'month';
+
+  /* ---------- helpers ---------- */
+  function itemDate(item) {
+    if (item.isoTime) { const d = new Date(item.isoTime); if (!isNaN(d)) return d; }
+    if (item.createdAt && typeof item.createdAt.toDate === 'function') return item.createdAt.toDate();
+    if (item.timestamp) { const d = new Date(item.timestamp); if (!isNaN(d)) return d; }
+    return null;
+  }
+  function startOfDay(d) { const x = new Date(d); x.setHours(0,0,0,0); return x; }
+  function endOfDay(d) { const x = new Date(d); x.setHours(23,59,59,999); return x; }
+  function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function startOfWeek(d) { // Monday-start
+    const x = startOfDay(d);
+    const day = x.getDay(); // 0=Sun..6=Sat
+    const diff = (day === 0 ? -6 : 1 - day);
+    return addDays(x, diff);
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+
+  /* ---------- bucket generation ---------- */
+  function buildBuckets(mode) {
+    const today = new Date();
+    const buckets = [];
+
+    if (mode === 'day') {
+      for (let i = 13; i >= 0; i--) {
+        const d = addDays(today, -i);
+        buckets.push({
+          key: `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`,
+          label: `${pad2(d.getDate())}/${pad2(d.getMonth()+1)}`,
+          start: startOfDay(d), end: endOfDay(d)
+        });
+      }
+    } else if (mode === 'week') {
+      const thisWeekStart = startOfWeek(today);
+      for (let i = 7; i >= 0; i--) {
+        const s = addDays(thisWeekStart, -7 * i);
+        const e = endOfDay(addDays(s, 6));
+        buckets.push({
+          key: `${s.getFullYear()}-w${s.getMonth()}-${s.getDate()}`,
+          label: `${pad2(s.getDate())}/${pad2(s.getMonth()+1)}-${pad2(e.getDate())}/${pad2(e.getMonth()+1)}`,
+          start: s, end: e
+        });
+      }
+    } else if (mode === 'month') {
+      for (let i = 11; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        const s = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+        const e = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+        buckets.push({
+          key: `${d.getFullYear()}-${d.getMonth()}`,
+          label: `${TH_MONTHS[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`,
+          start: s, end: e
+        });
+      }
+    } else if (mode === 'year') {
+      let minYear = today.getFullYear();
+      itemsCache.forEach(it => { const dt = itemDate(it); if (dt && dt.getFullYear() < minYear) minYear = dt.getFullYear(); });
+      const maxYear = today.getFullYear();
+      const span = Math.max(1, maxYear - minYear);
+      const startYear = span > 7 ? maxYear - 7 : minYear; // cap at 8 bars
+      for (let y = startYear; y <= maxYear; y++) {
+        buckets.push({
+          key: `${y}`,
+          label: `${y + 543}`,
+          start: new Date(y, 0, 1, 0, 0, 0, 0),
+          end: new Date(y, 11, 31, 23, 59, 59, 999)
+        });
+      }
+    }
+
+    // attach items + status counts
+    buckets.forEach(b => {
+      b.items = itemsCache.filter(it => { const dt = itemDate(it); return dt && dt >= b.start && dt <= b.end; });
+      b.counts = {};
+      STATUS_KEYS.forEach(s => b.counts[s] = 0);
+      b.items.forEach(it => { if (b.counts[it.status] !== undefined) b.counts[it.status]++; });
+      b.total = b.items.length;
+    });
+
+    return buckets;
+  }
+
+  /* ---------- render overall stats ---------- */
+  function renderOverallStats() {
+    document.getElementById('statTotal').textContent = itemsCache.length;
+    document.getElementById('statWait').textContent = itemsCache.filter(i => i.status === 'รอดำเนินการ').length;
+    document.getElementById('statProcess').textContent = itemsCache.filter(i => i.status === 'กำลังตามหา').length;
+    document.getElementById('statFound').textContent = itemsCache.filter(i => i.status === 'พบของแล้ว').length;
+    document.getElementById('statClose').textContent = itemsCache.filter(i => i.status === 'ปิดเรื่อง').length;
+  }
+
+  /* ---------- render chart ---------- */
+  function renderChart(buckets) {
+    const container = document.getElementById('chartContainer');
+    const totalAll = buckets.reduce((s, b) => s + b.total, 0);
+
+    if (totalAll === 0) {
+      container.innerHTML = `<div class="chart-empty" style="width:100%">ยังไม่มีข้อมูลในช่วงเวลานี้</div>`;
+      return;
+    }
+
+    const maxTotal = Math.max(1, ...buckets.map(b => b.total));
+    const maxBarPx = 175;
+
+    container.innerHTML = buckets.map(b => {
+      const segs = STATUS_KEYS.map(s => {
+        const count = b.counts[s];
+        if (count === 0) return '';
+        const h = Math.max(3, Math.round((count / maxTotal) * maxBarPx));
+        return `<div class="chart-seg" style="height:${h}px;background:${STATUS_COLORS[s]}" title="${s}: ${count}"></div>`;
+      }).join('');
+      return `
+        <div class="chart-bar-col">
+          <div class="chart-bar-total">${b.total > 0 ? b.total : ''}</div>
+          <div class="chart-bar-stack">${segs}</div>
+          <div class="chart-bar-label">${b.label}</div>
+        </div>`;
+    }).join('');
+  }
+
+  /* ---------- render mini stats ---------- */
+  function renderMiniStats(buckets, mode) {
+    const total = buckets.reduce((s, b) => s + b.total, 0);
+    const resolved = buckets.reduce((s, b) => s + b.counts['พบของแล้ว'] + b.counts['ปิดเรื่อง'], 0);
+    const rate = total > 0 ? Math.round((resolved / total) * 100) : 0;
+    const avg = buckets.length > 0 ? (total / buckets.length).toFixed(1) : '0.0';
+    let busiest = { label: '—', total: 0 };
+    buckets.forEach(b => { if (b.total > busiest.total) busiest = b; });
+
+    const modeUnitLabel = { day: 'ต่อวัน', week: 'ต่อสัปดาห์', month: 'ต่อเดือน', year: 'ต่อปี' }[mode];
+
+    document.getElementById('miniStats').innerHTML = `
+      <div class="mini-card"><div class="mini-num">${total}</div><div class="mini-lbl">รายการในช่วงนี้</div></div>
+      <div class="mini-card"><div class="mini-num" style="color:var(--status-found)">${rate}%</div><div class="mini-lbl">อัตราคืน/ปิดเรื่องแล้ว</div></div>
+      <div class="mini-card"><div class="mini-num">${avg}</div><div class="mini-lbl">เฉลี่ย${modeUnitLabel}</div></div>
+      <div class="mini-card"><div class="mini-num" style="font-size:14px;line-height:1.5;color:var(--accent)">${busiest.label}</div><div class="mini-lbl">ช่วงที่แจ้งมากที่สุด (${busiest.total})</div></div>
+    `;
+  }
+
+  /* ---------- top lists ---------- */
+  function renderTopList(elId, buckets, field) {
+    const counts = {};
+    buckets.forEach(b => b.items.forEach(it => {
+      const val = (it[field] || '').trim();
+      if (!val) return;
+      counts[val] = (counts[val] || 0) + 1;
+    }));
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const el = document.getElementById(elId);
+    if (sorted.length === 0) {
+      el.innerHTML = `<div class="empty-mini">ยังไม่มีข้อมูลในช่วงเวลานี้</div>`;
+      return;
+    }
+    const max = sorted[0][1];
+    el.innerHTML = sorted.map(([name, count], i) => `
+      <div class="top-row">
+        <div class="top-rank">#${i + 1}</div>
+        <div class="top-name">${name}</div>
+        <div class="top-bar-wrap"><div class="top-bar-fill" style="width:${Math.round((count / max) * 100)}%"></div></div>
+        <div class="top-count">${count}</div>
+      </div>
+    `).join('');
+  }
+
+  const PERIOD_SUB = {
+    day: 'จำนวนรายการที่แจ้งเข้ามา 14 วันล่าสุด แยกตามสถานะ',
+    week: 'จำนวนรายการที่แจ้งเข้ามา 8 สัปดาห์ล่าสุด แยกตามสถานะ',
+    month: 'จำนวนรายการที่แจ้งเข้ามา 12 เดือนล่าสุด แยกตามสถานะ',
+    year: 'จำนวนรายการที่แจ้งเข้ามา แยกตามปี (พ.ศ.) และสถานะ'
+  };
+
+  /* ---------- master render for selected period ---------- */
+  function renderPeriod(mode) {
+    currentMode = mode;
+    document.getElementById('periodSub').textContent = PERIOD_SUB[mode];
+    const buckets = buildBuckets(mode);
+    renderChart(buckets);
+    renderMiniStats(buckets, mode);
+    renderTopList('topItems', buckets, 'itemName');
+    renderTopList('topLocations', buckets, 'location');
+  }
+
+  document.querySelectorAll('.period-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderPeriod(btn.dataset.mode);
+    });
+  });
+
+  /* ---------- live data ---------- */
+  itemsCollection.orderBy('createdAt', 'desc').onSnapshot(snapshot => {
+    itemsCache = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    renderOverallStats();
+    renderPeriod(currentMode);
+  }, err => {
+    console.error(err);
+    document.getElementById('chartContainer').innerHTML = `<div class="chart-empty" style="width:100%">⚠️ เชื่อมต่อฐานข้อมูลไม่สำเร็จ กรุณาตรวจสอบการตั้งค่า Firebase</div>`;
+  });
+
+  /* ---------- info badge ---------- */
+  document.getElementById('infoBadgeBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    document.getElementById('infoBadge').classList.toggle('open');
+  });
+  document.addEventListener('click', e => {
+    const badge = document.getElementById('infoBadge');
+    if (badge.classList.contains('open') && !badge.contains(e.target)) badge.classList.remove('open');
+  });
+</script>
+</body>
+</html>

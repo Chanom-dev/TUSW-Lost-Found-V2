@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>แจ้งของหาย — ระบบแจ้งของหายโรงเรียน</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<!-- Firebase (ระบบฐานข้อมูลกลาง ทำให้ทุกอุปกรณ์เห็นข้อมูลตรงกัน) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #04060e;
+    --glass-bg: rgba(255,255,255,0.055);
+    --glass-bg-hover: rgba(255,255,255,0.085);
+    --glass-border: rgba(255,255,255,0.09);
+    --glass-border-hover: rgba(255,255,255,0.18);
+    --glass-blur: blur(52px);
+    --glass-shadow: 0 4px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.13);
+    --accent: #93c5fd;
+    --accent2: #c4b5fd;
+    --text: #eef2ff;
+    --text-sub: rgba(238,242,255,0.65);
+    --text-muted: rgba(238,242,255,0.32);
+    --danger: #fb7185;
+    --success: #6ee7b7;
+    --input-bg: rgba(255,255,255,0.05);
+    --input-border: rgba(255,255,255,0.09);
+    --radius-xl: 28px;
+    --radius-lg: 20px;
+    --radius-md: 14px;
+    --radius-sm: 10px;
+    --radius-pill: 100px;
+  }
+
+  body {
+    font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  #customBgLayer { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-size: cover; background-position: center; display: none; }
+  #customBgOverlay { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--bg); opacity: 0; display: none; }
+
+  .bg-orbs { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  .orb { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0.16; animation: drift 14s ease-in-out infinite; }
+  .orb-1 { width: 560px; height: 560px; background: #1d3f8a; top: -140px; left: -120px; }
+  .orb-2 { width: 420px; height: 420px; background: #3b1f7a; top: 40%; right: -90px; animation-delay: -3s; }
+  .orb-3 { width: 360px; height: 360px; background: #0e4f6a; bottom: -90px; left: 30%; animation-delay: -6s; }
+  @keyframes drift { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-30px) scale(1.04)} }
+
+  .page-wrap { position: relative; z-index: 1; max-width: 680px; margin: 0 auto; padding: 40px 20px 100px; }
+
+  /* ─── Header ─── */
+  .header { text-align: center; margin-bottom: 44px; }
+  .header-logo { width: 140px; height: auto; margin: 0 auto 16px; display: block; }
+  .header-badge {
+    display: inline-flex; align-items: center; gap: 7px;
+    background: rgba(147,197,253,0.1); border: 1px solid rgba(147,197,253,0.2);
+    border-radius: var(--radius-pill); padding: 5px 16px;
+    font-size: 12px; color: var(--accent); margin-bottom: 18px; letter-spacing: 0.4px;
+  }
+  .header-badge::before { content:'●'; font-size: 7px; animation: blink 2s ease-in-out infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.25} }
+  h1 { font-size: clamp(26px, 5vw, 36px); font-weight: 700; color: var(--text); letter-spacing: -0.5px; line-height: 1.2; margin-bottom: 10px; }
+  .subtitle { font-size: 14px; color: var(--text-sub); font-weight: 300; line-height: 1.6; }
+
+  /* ─── Glass card ─── */
+  .glass-card {
+    background: var(--glass-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--glass-shadow);
+    padding: 36px;
+    position: relative; overflow: hidden;
+    margin-bottom: 16px;
+  }
+  .glass-card::before {
+    content:''; position:absolute; top:0; left:10%; right:10%; height:1px;
+    background: linear-gradient(90deg,transparent,rgba(255,255,255,0.2),transparent);
+  }
+
+  /* ─── Section label ─── */
+  .section-label {
+    font-size: 10.5px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 22px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .section-label::after { content:''; flex:1; height:1px; background: linear-gradient(90deg, rgba(147,197,253,0.25), transparent); }
+
+  /* ─── Form ─── */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .form-grid .full { grid-column: 1 / -1; }
+  .field { display: flex; flex-direction: column; gap: 7px; }
+  label { font-size: 12px; font-weight: 500; color: var(--text-muted); letter-spacing: 0.2px; }
+  .required-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--danger); margin-left: 4px; vertical-align: middle; margin-bottom: 2px; }
+
+  input[type="text"], input[type="number"], select, textarea {
+    font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    font-size: 13.5px; color: var(--text);
+    background: var(--input-bg); border: 1px solid var(--input-border);
+    border-radius: var(--radius-md); padding: 11px 15px; outline: none;
+    transition: all 0.2s; width: 100%;
+  }
+  input::placeholder, textarea::placeholder { color: var(--text-muted); }
+  input:focus, select:focus, textarea:focus {
+    border-color: rgba(147,197,253,0.4); background: rgba(147,197,253,0.06);
+    box-shadow: 0 0 0 3px rgba(147,197,253,0.09);
+  }
+  select option { background: #0d1120; color: var(--text); }
+  textarea { resize: vertical; min-height: 80px; line-height: 1.65; }
+
+  /* ─── Upload zone ─── */
+  .upload-zone {
+    border: 1px dashed rgba(147,197,253,0.2); border-radius: var(--radius-lg);
+    padding: 32px 20px; text-align: center; cursor: pointer;
+    transition: all 0.2s; position: relative; background: rgba(147,197,253,0.025);
+  }
+  .upload-zone:hover, .upload-zone.drag-over { border-color: rgba(147,197,253,0.4); background: rgba(147,197,253,0.06); }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .upload-icon {
+    width: 46px; height: 46px; border-radius: var(--radius-md);
+    background: rgba(147,197,253,0.09); border: 1px solid rgba(147,197,253,0.18);
+    display: inline-flex; align-items: center; justify-content: center; margin-bottom: 12px;
+  }
+  .upload-icon svg { width: 20px; height: 20px; stroke: var(--accent); fill: none; stroke-width: 1.5; }
+  .upload-text { font-size: 13.5px; color: var(--text-sub); margin-bottom: 4px; }
+  .upload-hint { font-size: 11.5px; color: var(--text-muted); }
+  .preview-img { max-height: 180px; border-radius: var(--radius-md); object-fit: cover; margin-top: 16px; border: 1px solid var(--glass-border); display: none; cursor: zoom-in; }
+
+  /* ─── Submit button ─── */
+  .submit-btn {
+    width: 100%; padding: 15px;
+    font-family: 'Noto Sans Thai', 'Inter', sans-serif;
+    font-size: 14.5px; font-weight: 600; color: #04060e;
+    background: linear-gradient(135deg, #93c5fd, #c4b5fd);
+    border: none; border-radius: var(--radius-md); cursor: pointer;
+    position: relative; overflow: hidden;
+    transition: transform 0.15s, box-shadow 0.15s;
+    margin-top: 8px;
+    box-shadow: 0 4px 24px rgba(147,197,253,0.3);
+  }
+  .submit-btn::before { content:''; position:absolute; inset:0; background: linear-gradient(135deg,rgba(255,255,255,0.18),transparent); }
+  .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 32px rgba(147,197,253,0.4); }
+  .submit-btn:active { transform: none; }
+  .submit-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+  /* ─── Nav ─── */
+  .nav-links { display: flex; gap: 10px; justify-content: center; margin-top: 28px; flex-wrap: wrap; }
+  .nav-link {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    border-radius: var(--radius-pill); padding: 8px 18px; font-size: 12.5px;
+    color: var(--text-sub); text-decoration: none; transition: all 0.2s; backdrop-filter: blur(16px);
+  }
+  .nav-link:hover { border-color: rgba(147,197,253,0.35); color: var(--accent); background: rgba(147,197,253,0.07); }
+  .nav-link svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; }
+
+  /* ─── Toast ─── */
+  .toast {
+    position: fixed; bottom: 28px; left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: rgba(110,231,183,0.1); backdrop-filter: blur(24px);
+    border: 1px solid rgba(110,231,183,0.25); border-radius: var(--radius-pill);
+    padding: 11px 24px; font-size: 13.5px; color: var(--success);
+    font-weight: 500; opacity: 0; transition: opacity 0.3s, transform 0.3s;
+    z-index: 999; white-space: nowrap; box-shadow: 0 4px 24px rgba(0,0,0,0.3);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .char-count { font-size: 10.5px; color: var(--text-muted); text-align: right; margin-top: 4px; }
+
+  /* ─── Lightbox ─── */
+  .lightbox-overlay {
+    position: fixed; inset: 0; background: rgba(4,6,14,0.85);
+    backdrop-filter: blur(14px); z-index: 500;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.22s; padding: 24px;
+  }
+  .lightbox-overlay.open { opacity: 1; pointer-events: all; }
+  .lightbox-overlay img { max-width: 92vw; max-height: 88vh; border-radius: var(--radius-lg); box-shadow: 0 24px 80px rgba(0,0,0,0.6); transform: scale(0.93); transition: transform 0.22s; }
+  .lightbox-overlay.open img { transform: scale(1); }
+  .lightbox-close {
+    position: absolute; top: 24px; right: 28px;
+    width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+    color: #fff; font-size: 22px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: background 0.2s;
+  }
+  .lightbox-close:hover { background: rgba(255,255,255,0.16); }
+
+  /* ─── Info badge ─── */
+  .info-badge { position: fixed; bottom: 16px; right: 16px; z-index: 100; }
+  .info-badge-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: rgba(255,255,255,0.05); backdrop-filter: blur(20px);
+    border: 1px solid var(--glass-border); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--text-muted); transition: all 0.2s;
+  }
+  .info-badge-btn:hover { background: rgba(255,255,255,0.1); color: var(--text-sub); }
+  .info-badge-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; }
+  .info-badge-popup {
+    position: absolute; bottom: 44px; right: 0;
+    background: rgba(10,14,30,0.92); backdrop-filter: blur(48px);
+    border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius-md);
+    box-shadow: 0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1);
+    padding: 12px 14px; font-size: 11px; line-height: 1.75; color: var(--text-muted);
+    width: 220px; opacity: 0; transform: translateY(6px) scale(0.97);
+    pointer-events: none; transition: opacity 0.18s, transform 0.18s;
+  }
+  .info-badge.open .info-badge-popup { opacity: 1; transform: none; pointer-events: all; }
+  .info-badge-popup a { color: var(--accent); text-decoration: none; }
+  .info-badge-popup a:hover { text-decoration: underline; }
+
+  @media (max-width: 540px) {
+    .form-grid { grid-template-columns: 1fr; }
+    .glass-card { padding: 24px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg-orbs" id="bgOrbs">
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div class="orb orb-3"></div>
+</div>
+<div id="customBgLayer"></div>
+<div id="customBgOverlay"></div>
+
+<div class="page-wrap">
+  <div class="header">
+    <img src="tuswlogo.png" alt="โลโก้โรงเรียน" class="header-logo">
+    <div class="header-badge">ระบบแจ้งของหาย</div>
+    <h1>แจ้งสิ่งของหาย</h1>
+    <p class="subtitle">กรอกข้อมูลให้ครบถ้วน เพื่อให้เจ้าหน้าที่ช่วยตามหาของได้รวดเร็วยิ่งขึ้น</p>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+      <a href="tracker.html" style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--text-sub);text-decoration:none;background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:100px;padding:7px 18px;">📋 ติดตามรายการ</a>
+      <a href="dashboard.html" style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--accent);text-decoration:none;background:rgba(147,197,253,0.1);border:1px solid rgba(147,197,253,0.25);border-radius:100px;padding:7px 18px;">📊 ดูแดชบอร์ดสถิติ</a>
+    </div>
+  </div>
+
+  <form id="reportForm">
+
+    <div class="glass-card">
+      <div class="section-label">ข้อมูลนักเรียน</div>
+      <div class="form-grid">
+        <div class="field full">
+          <label>ชื่อ-นามสกุล นักเรียน<span class="required-dot"></span></label>
+          <input type="text" id="studentName" placeholder="เช่น นางสาวหมีเนย ตุ้ยตุ้ย" required>
+        </div>
+        <div class="field">
+          <label>เลขบัตรประจำตัวนักเรียน<span class="required-dot"></span></label>
+          <input type="text" id="studentId" placeholder="เช่น 09032" required maxlength="7">
+        </div>
+        <div class="field">
+          <label>ชั้น<span class="required-dot"></span></label>
+          <select id="studentClass" required>
+            <option value="">— เลือกชั้นเรียน —</option>
+            <optgroup label="มัธยมศึกษาตอนต้น">
+              <option>ม.1</option><option>ม.2</option><option>ม.3</option>
+            </optgroup>
+            <optgroup label="มัธยมศึกษาตอนปลาย">
+              <option>ม.4</option><option>ม.5</option><option>ม.6</option>
+            </optgroup>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-card">
+      <div class="section-label">รายละเอียดของหาย</div>
+      <div class="form-grid">
+        <div class="field full">
+          <label>ชื่อสิ่งของที่หาย<span class="required-dot"></span></label>
+          <input type="text" id="itemName" placeholder="เช่น กระเป๋านักเรียน สีดำ, โทรศัพท์ iPhone 14" required>
+        </div>
+        <div class="field full">
+          <label>สถานที่พบหรือคาดว่าของหาย<span class="required-dot"></span></label>
+          <input type="text" id="location" placeholder="เช่น โรงอาหาร, ห้องน้ำชั้น 2, สนามกีฬา" required>
+        </div>
+        <div class="field full">
+          <label>รายละเอียดเพิ่มเติม</label>
+          <textarea id="description" placeholder="บรรยายลักษณะของสิ่งของ เช่น สี ขนาด สัญลักษณ์พิเศษ หรือเวลาที่คาดว่าหาย..." maxlength="300"></textarea>
+          <div class="char-count"><span id="charCnt">0</span>/300</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass-card">
+      <div class="section-label">แนบรูปภาพประกอบ</div>
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="photoInput" accept="image/*">
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+        </div>
+        <div class="upload-text">คลิกหรือลากรูปภาพมาวางที่นี่</div>
+        <div class="upload-hint">รองรับ JPG, PNG, WEBP ไม่เกิน 7MB ระบบจะย่อขนาดให้อัตโนมัติ</div>
+        <img id="previewImg" class="preview-img" alt="ตัวอย่างรูปของที่หาย">
+      </div>
+    </div>
+
+    <button type="submit" class="submit-btn" id="submitBtn">
+      ส่งแจ้งของหาย
+    </button>
+
+  </form>
+
+  <div class="nav-links">
+    <a href="tracker.html" class="nav-link">
+      <svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      ติดตามของหาย
+    </a>
+    <a href="admin.html" class="nav-link">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+      หน้า Admin
+    </a>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="info-badge" id="infoBadge">
+  <button class="info-badge-btn" id="infoBadgeBtn">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+  </button>
+  <div class="info-badge-popup">
+    เว็บไซต์พัฒนาโดย "นายวุธิพงศ์ พวงมลิวัลย์"<br>
+    Instagram <a href="https://instagram.com/mai._.merai" target="_blank" rel="noopener">mai._.merai</a>
+  </div>
+</div>
+
+<div class="lightbox-overlay" id="lightboxOverlay">
+  <button class="lightbox-close" id="lightboxClose">×</button>
+  <img id="lightboxImg" src="" alt="รูปขยาย">
+</div>
+
+<script>
+  /* ================= FIREBASE (ฐานข้อมูลกลาง) =================
+     ⚠️ ต้องแก้ค่าด้านล่างนี้เป็นค่าจากโปรเจกต์ Firebase ของคุณเอง
+     ดูวิธีสร้างโปรเจกต์ได้จากคำอธิบายที่แนบมาให้
+  ================================================================ */
+const firebaseConfig = {
+  apiKey: "AIzaSyBXX0knIjcx9_rePjm_5_NfIqcSrFU_BYA",
+  authDomain: "lost-and-found-data-f5a33.firebaseapp.com",
+  databaseURL: "https://lost-and-found-data-f5a33-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "lost-and-found-data-f5a33",
+  storageBucket: "lost-and-found-data-f5a33.firebasestorage.app",
+  messagingSenderId: "1037647506650",
+  appId: "1:1037647506650:web:3ae5809cb8cb442bfd09e3",
+  measurementId: "G-Q3Q79MRTGV"
+};
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+  const itemsCollection = db.collection('lostItems');
+
+  /* ================= THEME / BACKGROUND (sync with admin.html) ================= */
+  const THEME_PRESETS = [
+    { id: 'default', label: 'ค่าเริ่มต้น', bg: '#060b1a', orbs: true },
+    { id: 'midnight', label: 'มิดไนท์', bg: 'linear-gradient(160deg,#04060f,#0a1228 55%,#160a2e)', orbs: false },
+    { id: 'ocean', label: 'มหาสมุทร', bg: 'linear-gradient(160deg,#021024,#04304a 55%,#03101a)', orbs: false },
+    { id: 'sunset', label: 'ซันเซ็ต', bg: 'linear-gradient(160deg,#1a0a2e,#3a1248 50%,#1a0a14)', orbs: false },
+    { id: 'forest', label: 'ป่าเขียว', bg: 'linear-gradient(160deg,#03140e,#0a3424 55%,#021008)', orbs: false },
+    { id: 'rose', label: 'กุหลาบ', bg: 'linear-gradient(160deg,#1a0612,#3a1228 50%,#0e0410)', orbs: false },
+    { id: 'slate', label: 'เทาเข้ม', bg: 'linear-gradient(160deg,#0c0f16,#1c2230 55%,#080a10)', orbs: false },
+    { id: 'aurora', label: 'ออโรร่า', bg: 'linear-gradient(160deg,#020c14,#0a2e3a 40%,#16123a 70%,#020814)', orbs: false },
+  ];
+
+  function getBgSettings() {
+    try { return JSON.parse(localStorage.getItem('bgSettings') || '{}'); }
+    catch (e) { return {}; }
+  }
+
+  function applyBgSettings() {
+    const s = getBgSettings();
+    const orbs = document.getElementById('bgOrbs');
+    const customLayer = document.getElementById('customBgLayer');
+    const customOverlay = document.getElementById('customBgOverlay');
+
+    if (s.customImage) {
+      document.body.style.background = '#060b1a';
+      customLayer.style.backgroundImage = `url(${s.customImage})`;
+      customLayer.style.display = 'block';
+      customOverlay.style.display = 'block';
+      customOverlay.style.opacity = ((s.overlay ?? 55) / 100).toString();
+      orbs.style.display = 'none';
+    } else {
+      customLayer.style.display = 'none';
+      customOverlay.style.display = 'none';
+      const preset = THEME_PRESETS.find(p => p.id === (s.theme || 'default')) || THEME_PRESETS[0];
+      document.body.style.background = preset.bg;
+      orbs.style.display = preset.orbs ? 'block' : 'none';
+    }
+  }
+
+  window.addEventListener('storage', e => {
+    if (e.key === 'bgSettings') applyBgSettings();
+  });
+
+  applyBgSettings();
+
+  /* ================= FORM LOGIC ================= */
+  const textarea = document.getElementById('description');
+  const charCnt = document.getElementById('charCnt');
+  textarea.addEventListener('input', () => { charCnt.textContent = textarea.value.length; });
+
+  const photoInput = document.getElementById('photoInput');
+  const previewImg = document.getElementById('previewImg');
+  const uploadZone = document.getElementById('uploadZone');
+  let photoData = null;
+
+  function compressImage(file, maxDim, quality) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          let { width, height } = img;
+          if (width > height && width > maxDim) {
+            height = Math.round(height * (maxDim / width));
+            width = maxDim;
+          } else if (height > maxDim) {
+            width = Math.round(width * (maxDim / height));
+            height = maxDim;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = reject;
+        img.src = ev.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  photoInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 7 * 1024 * 1024) { showToast('รูปภาพต้องมีขนาดไม่เกิน 7MB', 'error'); return; }
+    compressImage(file, 1280, 0.75).then(compressed => {
+      photoData = compressed;
+      previewImg.src = photoData;
+      previewImg.style.display = 'block';
+      previewImg.onclick = () => openLightbox(photoData);
+    }).catch(() => {
+      showToast('ไม่สามารถประมวลผลรูปภาพได้ กรุณาลองรูปอื่น', 'error');
+    });
+  });
+
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault(); uploadZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) {
+      photoInput.files = e.dataTransfer.files;
+      photoInput.dispatchEvent(new Event('change'));
+    }
+  });
+
+  document.getElementById('reportForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true; btn.textContent = 'กำลังส่ง...';
+
+    const item = {
+      studentName: document.getElementById('studentName').value.trim(),
+      studentId: document.getElementById('studentId').value.trim(),
+      studentClass: document.getElementById('studentClass').value,
+      itemName: document.getElementById('itemName').value.trim(),
+      location: document.getElementById('location').value.trim(),
+      description: document.getElementById('description').value.trim(),
+      photo: photoData,
+      status: 'รอดำเนินการ',
+      timestamp: new Date().toLocaleString('th-TH'),
+      isoTime: new Date().toISOString(),
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+    };
+
+    try {
+      // ส่งข้อมูลขึ้นฐานข้อมูลกลาง — ทุกอุปกรณ์ที่เปิด admin/tracker จะเห็นทันที
+      await itemsCollection.add(item);
+      showToast('✓ ส่งแจ้งของหายสำเร็จแล้ว');
+      e.target.reset();
+      previewImg.style.display = 'none'; previewImg.src = '';
+      charCnt.textContent = '0'; photoData = null;
+    } catch (err) {
+      console.error(err);
+      showToast('เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง', 'error');
+    } finally {
+      btn.disabled = false; btn.textContent = 'ส่งแจ้งของหาย';
+    }
+  });
+
+  function showToast(msg, type) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.background = type === 'error' ? 'rgba(255,126,179,0.15)' : 'rgba(126,247,192,0.15)';
+    t.style.borderColor = type === 'error' ? 'rgba(255,126,179,0.3)' : 'rgba(126,247,192,0.3)';
+    t.style.color = type === 'error' ? '#ff7eb3' : '#7ef7c0';
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 3000);
+  }
+
+  /* LIGHTBOX */
+  function openLightbox(src) {
+    document.getElementById('lightboxImg').src = src;
+    document.getElementById('lightboxOverlay').classList.add('open');
+  }
+  function closeLightbox() {
+    document.getElementById('lightboxOverlay').classList.remove('open');
+  }
+  document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
+  document.getElementById('lightboxOverlay').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeLightbox();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+
+  document.getElementById('infoBadgeBtn').addEventListener('click', e => {
+    e.stopPropagation();
+    document.getElementById('infoBadge').classList.toggle('open');
+  });
+  document.addEventListener('click', e => {
+    const badge = document.getElementById('infoBadge');
+    if (badge.classList.contains('open') && !badge.contains(e.target)) badge.classList.remove('open');
+  });
+</script>
+</body>
+</html>
